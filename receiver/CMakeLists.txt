@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(pcb41 C)
+set(CMAKE_C_STANDARD 11)
 set(usb ${CMAKE_CURRENT_SOURCE_DIR}/../deps/cherry)
 set(lib ${CMAKE_CURRENT_SOURCE_DIR}/../deps/artery/libraries)
 set(device ${lib}/cmsis/cm4/device_support)

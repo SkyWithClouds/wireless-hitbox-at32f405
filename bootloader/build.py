@@ -25,9 +25,16 @@ replace(board / "board.mk", "-DAT32F405CCU7", "-DAT32F405CCT7 -DBOOTUF2_BUS_ID_F
 replace(port / "at32f402_405_conf.h", "// #define EXINT_MODULE_ENABLED", "#define EXINT_MODULE_ENABLED")
 shutil.copyfile(root / "bootloader/pcb41.c", port / "pcb41.c")
 with (board / "board.mk").open("a") as f:
-    f.write("\nSRC_C += $(AT_DRIVERS)/src/at32f402_405_exint.c $(AT_DRIVERS)/src/at32f402_405_pwc.c\n")
+    f.write("\nCFLAGS += -std=gnu11\nSRC_C += $(AT_DRIVERS)/src/at32f402_405_exint.c $(AT_DRIVERS)/src/at32f402_405_pwc.c\n")
 replace(port / "ld/AT32F405xC_FLASH.ld", "LENGTH = 256K", "LENGTH = 16K")
 replace(port / "ld/AT32F405xC_FLASH.ld", "96K - 4", "96K - 8")
+# The fork's DWC2 sources use CMSIS's SystemCoreClock alias for the
+# vendor symbol, which Artery declares unsigned int on this target.
+for port_src in (src / "lib/CherryUSB/port/dwc2").glob("*.[ch]"):
+    code = port_src.read_text()
+    fixed = code.replace("extern uint32_t SystemCoreClock;", "extern unsigned int SystemCoreClock;")
+    if fixed != code:
+        port_src.write_text(fixed)
 uf = src / "src/bootuf2.c"
 replace(uf, "if (uf2->FamilyID == CONFIG_BOOTUF2_FAMILYID) {", """if (uf2->FamilyID == CONFIG_BOOTUF2_FAMILYID) {
             if (uf2->PayloadSize != 256 || uf2->NumberOfBlock > BOOTUF2_BLOCKSMAX ||
