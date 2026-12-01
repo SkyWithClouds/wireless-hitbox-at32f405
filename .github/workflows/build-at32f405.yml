@@ -94,3 +94,22 @@ jobs:
           name: v2_rx_at32f405_8k
           path: dist/
           if-no-files-found: error
+      - uses: actions/checkout@v4
+        with:
+          repository: zhaqian12/Cherryuf2
+          ref: 3f5c0eaa5d85868c8f5a0a6c65684de2444b0002
+          path: deps/loader
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: zhaqian12/CherryUSB
+          ref: 7908df9f3b392c021fe34bd2991a8722b0617003
+          path: deps/loader/lib/CherryUSB
+          persist-credentials: false
+      - name: Build separate PCB4_1 first-flash loader
+        run: python3 bootloader/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pcb41-cherryuf2-first-flash
+          path: first-flash/
+          if-no-files-found: error
