@@ -68,6 +68,12 @@ jobs:
           path: deps/artery
           persist-credentials: false
 
+      - uses: actions/checkout@v4
+        with:
+          repository: hathach/tinyusb
+          ref: 0.19.0
+          path: deps/tiny
+          persist-credentials: false
       - name: Link receiver and verify flash package
         run: |
           sudo apt-get install -y --no-install-recommends libnewlib-arm-none-eabi

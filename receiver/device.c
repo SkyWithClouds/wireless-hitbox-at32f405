@@ -1,4 +1,7 @@
 #include "board.h"
+#include "donor.h"
+static bool proxy;
+static volatile bool irq_pending;
 #include "at32f402_405.h"
 #include "usbd_core.h"
 #include "usbd_hid.h"
@@ -13,8 +16,8 @@ static const uint8_t dev[] = {18,1,0,2,0,0,0,64,0x09,0x12,0x41,0x48,0,1,0,0,0,1}
     9,0x21,0x11,1,0,1,0x22,sizeof(report_desc),0,7,5,0x81,3,4,0,1}
 static const uint8_t cfg[] = CONFIG_BODY(2), other[] = CONFIG_BODY(7);
 static const uint8_t qual[] = {10,6,0,2,0,0,0,64,1,0};
-static const uint8_t *device(uint8_t speed) { return dev; }
-static const uint8_t *config(uint8_t speed) { return cfg; }
+static const uint8_t *device(uint8_t speed) { return proxy ? donor.device : dev; }
+static const uint8_t *config(uint8_t speed) { return proxy ? donor.config : cfg; }
 static const uint8_t *quality(uint8_t speed) { return board_console() ? NULL : qual; }
 static const uint8_t *other_speed(uint8_t speed) { return board_console() ? NULL : other; }
 static const char *string(uint8_t speed,uint8_t index) { return index ? NULL : "\x09\x04"; }
@@ -28,7 +31,7 @@ static uint32_t wire;
 static bool configured, busy;
 static void queue_report(void)
 {
-    if (!configured || busy || !board_vbus()) return;
+    if (proxy || !configured || busy || !board_vbus()) return;
     wire = board_buttons();
     busy = true;
     if (usbd_ep_start_write(0,0x81,(uint8_t *)&wire,sizeof(wire)) < 0) busy=false;
@@ -36,16 +39,20 @@ static void queue_report(void)
 static void complete(uint8_t bus,uint8_t ep,uint32_t bytes)
 {
     busy=false;
-    queue_report();
+    if(proxy)donor_in_complete();
+    else queue_report();
 }
 static struct usbd_endpoint endpoint={.ep_addr=0x81,.ep_cb=complete};
 static void event(uint8_t bus,uint8_t e)
 {
     switch(e) {
-    case USBD_EVENT_CONFIGURED: configured=true; busy=false; queue_report(); break;
+    case USBD_EVENT_CONFIGURED:
+        configured=true; busy=false;
+        if(proxy)donor_configured(true);else queue_report();
+        break;
     case USBD_EVENT_SOF: board_sof(); queue_report(); break;
     case USBD_EVENT_DISCONNECTED:
-    case USBD_EVENT_RESET: configured=busy=false; break;
+    case USBD_EVENT_RESET: configured=busy=false;if(proxy)donor_configured(false);break;
     default: break;
     }
 }
@@ -60,17 +67,66 @@ void usb_dc_low_level_deinit(uint8_t bus)
     NVIC_DisableIRQ(OTGHS_IRQn);
     NVIC_ClearPendingIRQ(OTGHS_IRQn);
 }
-void OTGHS_IRQHandler(void) { USBD_IRQHandler(0); }
+void OTGHS_IRQHandler(void)
+{
+    if(!board_console()){USBD_IRQHandler(0);return;}
+    NVIC_DisableIRQ(OTGHS_IRQn);
+    irq_pending=true;
+}
+void device_poll(void)
+{
+    if(irq_pending && board_vbus()){
+        irq_pending=false;
+        USBD_IRQHandler(0);
+        NVIC_EnableIRQ(OTGHS_IRQn);
+    }
+}
+bool upstream_send(uint8_t *data,unsigned len)
+{
+    if(!configured || !proxy || busy || !board_vbus())return false;
+    busy=true;
+    if(usbd_ep_start_write(0,0x81,data,len)<0){busy=false;return false;}
+    return true;
+}
+void upstream_read(void)
+{
+    if(proxy && configured)usbd_ep_start_read(0,2,donor_out_data,donor.out_size);
+}
+static void received(uint8_t bus,uint8_t ep,uint32_t n){donor_out(n);}
+static struct usbd_endpoint out_ep={.ep_addr=2,.ep_cb=received};
+static int forward(uint8_t bus,struct usb_setup_packet *setup,uint8_t **data,uint32_t *len)
+{
+    if(!proxy || !donor_ready() || setup->wLength>CONFIG_USBDEV_REQUEST_BUFFER_LEN)return -1;
+    int n=donor_control(setup,*data);
+    if(n<0)return -1;
+    *len=(unsigned)n;
+    return 0;
+}
+int donor_string_request(void *setup,uint8_t **data,uint32_t *len)
+{
+    if(!proxy)return -2;
+    return forward(0,setup,data,len);
+}
 void device_open(void)
 {
-    configured=busy=false;
+    configured=busy=irq_pending=false;
+    proxy=board_console() && donor_ready();
     usbd_desc_register(0,&desc);
-    usbd_add_interface(0,usbd_hid_init_intf(0,&interface,report_desc,sizeof(report_desc)));
+    if(proxy){
+        interface=(struct usbd_interface){.hid_report_descriptor=donor.report,
+            .hid_report_descriptor_len=donor.report_len,.class_interface_handler=forward,
+            .class_endpoint_handler=forward,.vendor_handler=forward};
+        usbd_add_interface(0,&interface);
+        if(donor.out_ep)usbd_add_endpoint(0,&out_ep);
+    }else usbd_add_interface(0,usbd_hid_init_intf(0,&interface,report_desc,sizeof(report_desc)));
     usbd_add_endpoint(0,&endpoint);
     usbd_initialize(0,OTGHS_BASE,event);
 }
 void device_close(void)
 {
+    NVIC_DisableIRQ(OTGHS_IRQn);
+    irq_pending=false;
+    if(proxy)donor_configured(false);
     usbd_deinitialize(0);
     configured=busy=false;
 }

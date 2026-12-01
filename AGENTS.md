@@ -29,3 +29,7 @@ All development, building, testing, and artifact packaging must run on GitHub (`
 - Bootloader: CherryUF2 on `OTGHS1` (`J1` Type-C), double-tap `NRST` (`SW1`) for drag-and-drop `.uf2` updates; include CherryUF2-offset `.ld` linker script and `uf2conv.py` (or equivalent).
 - Deliverable: `v2_rx_at32f405_8k.uf2` (plus `.bin`/`.hex`, and CherryUF2 bootloader binary + flashing guide).
 - Extend `.github/workflows/build-at32f405.yml` so every push runs `tests/test_protocol.c` AND builds all AT32 targets on `ubuntu-latest`, uploading downloadable Artifacts. Keep the workflow green on every commit.
+
+## PCB4_1 USB stack decision
+
+J1 OTGHS1 uses CherryUSB Device. J2 OTGFS1 on PA11/PA12 uses TinyUSB Host with DWC2 FIFO interrupts and DMA disabled. PC mode gates the FS controller clock, disables its NVIC interrupt and holds PA8 low. Only console mode with PA9 high can enable J2. PA9 falling disconnects J1 and clears PA8. Initial bench acceptance uses a PC for both negotiated speeds. Console and authenticator compatibility require separate evidence.

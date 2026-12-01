@@ -1,6 +1,7 @@
 #include "at32f402_405.h"
 #include "board.h"
 #include "buttons.h"
+#include "donor.h"
 #define PIN(n) (1u << (n))
 #define DCTL (*(volatile uint32_t *)(OTGHS_BASE + 0x804u))
 static volatile bool console_mode, hs_clocked, unplugged;
@@ -32,6 +33,7 @@ void board_sof(void)
         GPIOB->clr = PIN(1);
     }
 }
+uint32_t board_millis(void){return ms;}
 void SysTick_Handler(void) { ++ms; }
 void EXINT9_5_IRQHandler(void)
 {
@@ -135,24 +137,39 @@ static void run(void)
 {
     clocks(); board_init();
     SysTick_Config(216000); __enable_irq();
-    bool attached=false, raw=false, pressed=false;
+    bool attached=false, host=false, profile=false, raw=false, pressed=false;
+    NVIC_DisableIRQ(OTGFS1_IRQn);
+    crm_periph_clock_enable(CRM_OTGFS1_PERIPH_CLOCK,FALSE);
     uint32_t edge=ms, detached=ms, probe=ms;
     for (;;) {
         bool down=!(GPIOA->idt & PIN(0));
         if (down!=raw) {raw=down;edge=ms;}
         bool toggle=false;
         if(ms-edge>=20 && pressed!=raw){pressed=raw;toggle=pressed;}
-        if(toggle) console_mode=!console_mode;
+        
         if(!board_vbus() || unplugged || toggle){
             GPIOA->clr=PIN(8);
             if(attached){device_close();attached=false;}
+            if(host){donor_stop();host=false;}
+            if(toggle)console_mode=!console_mode;
+            profile=false;
             unplugged=false;
             detached=ms;
         } else if(!attached && ms-detached>=30) {
+            if(console_mode && !host)host=donor_start();
+            profile=host && donor_ready();
             hs_clocked=true;
             device_open();
             attached=true;
         }
+        if(host){
+            donor_poll();
+
+            if(attached && profile!=donor_ready()){
+                device_close();attached=false;detached=ms;
+            }
+        }
+        if(attached && console_mode)device_poll();
         if(board_vbus() && (GPIOB->idt & PIN(0)) && ms!=probe){
             probe=ms;
             NVIC_SetPendingIRQ(EXINT0_IRQn);
@@ -165,13 +182,14 @@ static void run(void)
 
 extern uint32_t _estack,_sdata,_edata,_sidata,_sbss,_ebss;
 void Reset_Handler(void);
-extern void OTGHS_IRQHandler(void);
+extern void OTGHS_IRQHandler(void), OTGFS1_IRQHandler(void), device_poll(void);
 static void fault(void){NVIC_SystemReset();}
 __attribute__((used,section(".isr_vector")))
 static const uintptr_t vectors[112] = {
     [0]=(uintptr_t)&_estack,[1]=(uintptr_t)Reset_Handler,[2 ... 111]=(uintptr_t)fault,
     [15]=(uintptr_t)SysTick_Handler,[16+EXINT0_IRQn]=(uintptr_t)EXINT0_IRQHandler,
-    [16+EXINT9_5_IRQn]=(uintptr_t)EXINT9_5_IRQHandler,[16+OTGHS_IRQn]=(uintptr_t)OTGHS_IRQHandler
+    [16+EXINT9_5_IRQn]=(uintptr_t)EXINT9_5_IRQHandler,[16+OTGHS_IRQn]=(uintptr_t)OTGHS_IRQHandler,
+    [16+OTGFS1_IRQn]=(uintptr_t)OTGFS1_IRQHandler
 };
 void Reset_Handler(void)
 {

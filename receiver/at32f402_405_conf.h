@@ -13,3 +13,6 @@
 #include "at32f402_405_pwc.h"
 #include "at32f402_405_scfg.h"
 #include "at32f402_405_spi.h"
+#define HEXT_STARTUP_TIMEOUT 0x3000u
+#define HICK_VALUE 8000000u
+#define LEXT_VALUE 32768u

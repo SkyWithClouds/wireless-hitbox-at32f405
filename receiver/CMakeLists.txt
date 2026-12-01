@@ -15,8 +15,17 @@ endforeach()
 string(REPLACE "USB_OTG_DEV->DCFG |= USB_OTG_SPEED_HIGH;" "USB_OTG_DEV->DCFG |= board_console() ? USB_OTG_SPEED_HIGH_IN_FULL : USB_OTG_SPEED_HIGH;" dc "${dc}")
 string(REPLACE "USB_OTG_DEV->DCTL &= ~USB_OTG_DCTL_SDIS;" "board_attach(&USB_OTG_DEV->DCTL);" dc "${dc}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/board_dc.c "#include \"board.h\"\n${dc}")
+# Forward standard string requests (including OS string 0xee) to the live donor.
+file(READ ${usb}/core/usbd_core.c core)
+set(anchor "static bool usbd_std_device_req_handler(uint8_t busid, struct usb_setup_packet *setup, uint8_t **data, uint32_t *len)\n{")
+string(FIND "${core}" "${anchor}" found)
+if(found EQUAL -1)
+  message(FATAL_ERROR "CherryUSB standard request entry point changed")
+endif()
+string(REPLACE "${anchor}" "${anchor}\n    if (setup->bmRequestType == 0x80 && setup->bRequest == 6 && (setup->wValue >> 8) == 3) { int rc = donor_string_request(setup, data, len); if (rc != -2) return rc == 0; }" core "${core}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/board_core.c "#include \"board.h\"\n${core}")
 add_executable(${target} board.c device.c ${CMAKE_CURRENT_BINARY_DIR}/board_dc.c
-  ${usb}/class/hid/usbd_hid.c ${usb}/core/usbd_core.c ${usb}/port/dwc2/usb_glue_at.c
+  ${usb}/class/hid/usbd_hid.c ${CMAKE_CURRENT_BINARY_DIR}/board_core.c ${usb}/port/dwc2/usb_glue_at.c
   ${device}/system_at32f402_405.c)
 foreach(driver IN ITEMS crm gpio spi flash exint scfg pwc)
   target_sources(${target} PRIVATE ${lib}/drivers/src/at32f402_405_${driver}.c)
@@ -26,3 +35,8 @@ target_include_directories(${target} PRIVATE . ../common ${lib}/drivers/inc ${de
 target_compile_definitions(${target} PRIVATE ROLE_RX_8K_PASSTHROUGH AT32F405CCT7 HEXT_VALUE=12000000)
 target_compile_options(${target} PRIVATE -mcpu=cortex-m4 -mthumb -Os -ffunction-sections -fdata-sections)
 target_link_options(${target} PRIVATE -mcpu=cortex-m4 -mthumb -nostartfiles --specs=nosys.specs -Wl,--gc-sections -T${CMAKE_CURRENT_SOURCE_DIR}/cherryuf2.ld)
+set(tiny ${CMAKE_CURRENT_SOURCE_DIR}/../deps/tiny/src)
+target_sources(${target} PRIVATE donor.c ${tiny}/tusb.c ${tiny}/host/usbh.c
+  ${tiny}/common/tusb_fifo.c ${tiny}/portable/synopsys/dwc2/dwc2_common.c
+  ${tiny}/portable/synopsys/dwc2/hcd_dwc2.c)
+target_include_directories(${target} PRIVATE ${tiny})

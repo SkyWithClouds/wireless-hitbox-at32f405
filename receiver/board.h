@@ -8,3 +8,5 @@ uint32_t board_buttons(void);
 void board_sof(void);
 void device_open(void);
 void device_close(void);
+void device_poll(void);
+int donor_string_request(void *setup,uint8_t **data,uint32_t *len);
