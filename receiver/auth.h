@@ -27,7 +27,7 @@ static inline unsigned auth_caps(const uint8_t *p,size_t len)
     }
     return caps;
 }
-enum auth_phase { RESET, CHALLENGE, POLL_STATUS, READ_SIGNATURE };
+enum auth_phase { AUTH_RESET, CHALLENGE, POLL_STATUS, READ_SIGNATURE };
 struct auth_state { enum auth_phase phase; unsigned page,chunk; uint8_t nonce; };
 static inline unsigned auth_length(unsigned id){
     return id==0xf0 || id==0xf1 ? 64 : id==0xf2 ? 16 : id==0xf3 ? 8 : 0;
@@ -53,7 +53,7 @@ static inline bool auth_complete(struct auth_state *s,unsigned id,const uint8_t 
     } else {
         if(b[1]!=s->nonce)return false;
         if(id==0xf2){if(b[2]==0)s->phase=READ_SIGNATURE;}
-        else if(id==0xf1){if(b[2]!=s->chunk)return false;if(++s->chunk==19)s->phase=RESET;}
+        else if(id==0xf1){if(b[2]!=s->chunk)return false;if(++s->chunk==19)s->phase=AUTH_RESET;}
         else return false;
     }
     return true;
