@@ -1,4 +1,5 @@
 #include "console_input.h"
+#include "xinput_report.h"
 #include "buttons.h"
 #undef NDEBUG
 #include <assert.h>
@@ -23,5 +24,9 @@ int main(void)
     assert(!memcmp(r,original,64));
     console_input(r,64,0x7fffff,0,0,1);
     assert(!memcmp(r,original,64));
+    uint8_t xusb[20];
+    xusb_report(xusb, (1u<<18) | (1u<<14) | 0x11u);
+    assert(xusb[0]==0 && xusb[1]==20 && xusb[2]==0x11 && xusb[3]==0x10);
+    assert(xusb[6]==255 && xusb[7]==127);
     return 0;
 }

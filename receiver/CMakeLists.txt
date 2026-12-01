@@ -40,3 +40,7 @@ target_sources(${target} PRIVATE donor.c ${tiny}/tusb.c ${tiny}/host/usbh.c
   ${tiny}/common/tusb_fifo.c ${tiny}/portable/synopsys/dwc2/dwc2_common.c
   ${tiny}/portable/synopsys/dwc2/hcd_dwc2.c)
 target_include_directories(${target} PRIVATE ${tiny})
+option(PCB41_XINPUT "Use XUSB10 for the PC interface" OFF)
+if(PCB41_XINPUT)
+  target_compile_definitions(v2_rx_at32f405_8k.elf PRIVATE PCB41_XINPUT=1)
+endif()

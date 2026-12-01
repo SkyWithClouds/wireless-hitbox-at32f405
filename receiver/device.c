@@ -1,5 +1,13 @@
 #include "board.h"
 #include "donor.h"
+#include <string.h>
+#include "usbd_core.h"
+#ifdef PCB41_XINPUT
+#include "xinput.h"
+static bool xusb(void){return !board_console();}
+#else
+static bool xusb(void){return false;}
+#endif
 static bool proxy;
 static volatile bool irq_pending;
 #include "at32f402_405.h"
@@ -16,10 +24,23 @@ static const uint8_t dev[] = {18,1,0,2,0,0,0,64,0x09,0x12,0x41,0x48,0,1,0,0,0,1}
     9,0x21,0x11,1,0,1,0x22,sizeof(report_desc),0,7,5,0x81,3,4,0,1}
 static const uint8_t cfg[] = CONFIG_BODY(2), other[] = CONFIG_BODY(7);
 static const uint8_t qual[] = {10,6,0,2,0,0,0,64,1,0};
-static const uint8_t *device(uint8_t speed) { return proxy ? donor.device : dev; }
-static const uint8_t *config(uint8_t speed) { return proxy ? donor.config : cfg; }
+static const uint8_t *device(uint8_t speed) {
+#ifdef PCB41_XINPUT
+    if(xusb())return xusb_dev;
+#endif
+    return proxy ? donor.device : dev;
+}
+static const uint8_t *config(uint8_t speed) { 
+#ifdef PCB41_XINPUT
+    if(xusb())return xusb_cfg;
+#endif
+    return proxy ? donor.config : cfg; }
 static const uint8_t *quality(uint8_t speed) { return board_console() ? NULL : qual; }
-static const uint8_t *other_speed(uint8_t speed) { return board_console() ? NULL : other; }
+static const uint8_t *other_speed(uint8_t speed) { 
+#ifdef PCB41_XINPUT
+    if(xusb())return xusb_other;
+#endif
+    return board_console() ? NULL : other; }
 static const char *string(uint8_t speed,uint8_t index) { return index ? NULL : "\x09\x04"; }
 static const struct usb_descriptor desc = {
     .device_descriptor_callback=device, .config_descriptor_callback=config,
@@ -27,14 +48,20 @@ static const struct usb_descriptor desc = {
     .string_descriptor_callback=string
 };
 static struct usbd_interface interface;
-static uint32_t wire;
+static uint8_t wire[20] __attribute__((aligned(4)));
+static uint8_t feedback[32] __attribute__((aligned(4)));
 static bool configured, busy;
 static void queue_report(void)
 {
     if (proxy || !configured || busy || !board_vbus()) return;
-    wire = board_buttons();
+    uint32_t bits=board_buttons();
+    unsigned length=4;
+#ifdef PCB41_XINPUT
+    if(xusb()){xusb_report(wire,bits);length=20;}else
+#endif
+    memcpy(wire,&bits,4);
     busy = true;
-    if (usbd_ep_start_write(0,0x81,(uint8_t *)&wire,sizeof(wire)) < 0) busy=false;
+    if (usbd_ep_start_write(0,0x81,wire,length) < 0) busy=false;
 }
 static void complete(uint8_t bus,uint8_t ep,uint32_t bytes)
 {
@@ -48,7 +75,11 @@ static void event(uint8_t bus,uint8_t e)
     switch(e) {
     case USBD_EVENT_CONFIGURED:
         configured=true; busy=false;
-        if(proxy)donor_configured(true);else queue_report();
+        if(proxy)donor_configured(true);
+        else {
+            if(xusb())usbd_ep_start_read(0,2,feedback,32);
+            queue_report();
+        }
         break;
     case USBD_EVENT_SOF: board_sof(); queue_report(); break;
     case USBD_EVENT_DISCONNECTED:
@@ -92,7 +123,10 @@ void upstream_read(void)
 {
     if(proxy && configured)usbd_ep_start_read(0,2,donor_out_data,donor.out_size);
 }
-static void received(uint8_t bus,uint8_t ep,uint32_t n){donor_out(n);}
+static void received(uint8_t bus,uint8_t ep,uint32_t n){
+    if(xusb()){usbd_ep_start_read(0,2,feedback,32);return;}
+    donor_out(n);
+}
 static struct usbd_endpoint out_ep={.ep_addr=2,.ep_cb=received};
 static int forward(uint8_t bus,struct usb_setup_packet *setup,uint8_t **data,uint32_t *len)
 {
@@ -104,6 +138,10 @@ static int forward(uint8_t bus,struct usb_setup_packet *setup,uint8_t **data,uin
 }
 int donor_string_request(void *setup,uint8_t **data,uint32_t *len)
 {
+    #ifdef PCB41_XINPUT
+    struct usb_setup_packet *q=setup;
+    if(xusb() && q->wValue==0x03ee){memcpy(*data,xusb_os,sizeof(xusb_os));*len=sizeof(xusb_os);return 0;}
+#endif
     if(!proxy)return -2;
     return forward(0,setup,data,len);
 }
@@ -118,7 +156,15 @@ void device_open(void)
             .class_endpoint_handler=forward,.vendor_handler=forward};
         usbd_add_interface(0,&interface);
         if(donor.out_ep)usbd_add_endpoint(0,&out_ep);
-    }else usbd_add_interface(0,usbd_hid_init_intf(0,&interface,report_desc,sizeof(report_desc)));
+    }
+#ifdef PCB41_XINPUT
+    else if(xusb()){
+        interface=(struct usbd_interface){.vendor_handler=xusb_request};
+        usbd_add_interface(0,&interface);
+        usbd_add_endpoint(0,&out_ep);
+    }
+#endif
+    else usbd_add_interface(0,usbd_hid_init_intf(0,&interface,report_desc,sizeof(report_desc)));
     usbd_add_endpoint(0,&endpoint);
     usbd_initialize(0,OTGHS_BASE,event);
 }

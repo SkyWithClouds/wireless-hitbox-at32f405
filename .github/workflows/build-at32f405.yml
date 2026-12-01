@@ -113,3 +113,23 @@ jobs:
           name: pcb41-cherryuf2-first-flash
           path: first-flash/
           if-no-files-found: error
+      - name: Build optional Windows XInput receiver
+        run: |
+          cmake -S receiver -B image-xusb -G Ninja -DPCB41_XINPUT=ON -DCMAKE_TOOLCHAIN_FILE="$PWD/tools/arm.cmake"
+          cmake --build image-xusb
+          mkdir xusb
+          cd xusb
+          name=v2_rx_at32f405_xinput
+          cp ../image-xusb/v2_rx_at32f405_8k.elf "$name.elf"
+          arm-none-eabi-objcopy -O binary "$name.elf" "$name.bin"
+          arm-none-eabi-objcopy -O ihex "$name.elf" "$name.hex"
+          arm-none-eabi-objcopy -I ihex -O binary "$name.hex" roundtrip
+          cmp roundtrip "$name.bin" && rm roundtrip
+          python3 ../tools/uf2conv.py "$name.bin" 0x08004000 0xf35c900d "$name.uf2"
+          python3 ../tools/verify_image.py "$name" 0x08004000 0x08040000 0xf35c900d
+          sha256sum *.elf *.hex *.bin *.uf2 > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2_rx_at32f405_xinput
+          path: xusb/
+          if-no-files-found: error
