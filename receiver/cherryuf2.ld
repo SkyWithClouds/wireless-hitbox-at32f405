@@ -10,7 +10,7 @@ SECTIONS {
  .ARM.exidx : { *(.ARM.exidx*) } > FLASH
  .data : { . = ALIGN(4); _sdata = .; *(.data*) . = ALIGN(4); _edata = .; } > RAM AT>FLASH
  _sidata = LOADADDR(.data);
- .bss (NOLOAD) : { . = ALIGN(4); _sbss = .; *(.bss*) *(COMMON) . = ALIGN(4); _ebss = .; } > RAM
+ .bss (NOLOAD) : { . = ALIGN(4); _sbss = .; *(.bss*) *(.noncacheable*) *(COMMON) . = ALIGN(4); _ebss = .; } > RAM
  PROVIDE(end = _ebss);
  ASSERT(_ebss + 4096 <= _estack, "RAM overflow including stack")
 }
