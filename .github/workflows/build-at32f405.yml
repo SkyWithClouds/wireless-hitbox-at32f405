@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: SkyWithClouds/wireless-hitbox-nrf52840
-          ref: 8d435af758a60baa3b5857aca88b3f3f9b99c27a
+          ref: b870a46ec4ac39151afff98d22563b67ead951fb
           path: peer
           persist-credentials: false
       - name: Verify protocol and golden-vector parity
