@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.20)
+project(pcb41 C)
+set(usb ${CMAKE_CURRENT_SOURCE_DIR}/../deps/cherry)
+set(lib ${CMAKE_CURRENT_SOURCE_DIR}/../deps/artery/libraries)
+set(device ${lib}/cmsis/cm4/device_support)
+set(target v2_rx_at32f405_8k.elf)
+# Preserve UTMI selection; choose the FS-on-HS-PHY speed before soft-connect.
+file(READ ${usb}/port/dwc2/usb_dc_dwc2.c dc)
+foreach(anchor "USB_OTG_DEV->DCFG |= USB_OTG_SPEED_HIGH;" "USB_OTG_DEV->DCTL &= ~USB_OTG_DCTL_SDIS;")
+  string(FIND "${dc}" "${anchor}" found)
+  if(found EQUAL -1)
+    message(FATAL_ERROR "CherryUSB port contract changed")
+  endif()
+endforeach()
+string(REPLACE "USB_OTG_DEV->DCFG |= USB_OTG_SPEED_HIGH;" "USB_OTG_DEV->DCFG |= board_console() ? USB_OTG_SPEED_HIGH_IN_FULL : USB_OTG_SPEED_HIGH;" dc "${dc}")
+string(REPLACE "USB_OTG_DEV->DCTL &= ~USB_OTG_DCTL_SDIS;" "board_attach(&USB_OTG_DEV->DCTL);" dc "${dc}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/board_dc.c "#include \"board.h\"\n${dc}")
+add_executable(${target} board.c device.c ${CMAKE_CURRENT_BINARY_DIR}/board_dc.c
+  ${usb}/class/hid/usbd_hid.c ${usb}/core/usbd_core.c ${usb}/port/dwc2/usb_glue_at.c
+  ${device}/system_at32f402_405.c)
+foreach(driver IN ITEMS crm gpio spi flash exint scfg pwc)
+  target_sources(${target} PRIVATE ${lib}/drivers/src/at32f402_405_${driver}.c)
+endforeach()
+target_include_directories(${target} PRIVATE . ../common ${lib}/drivers/inc ${device}
+  ${lib}/cmsis/cm4/core_support ${usb} ${usb}/core ${usb}/common ${usb}/class/hid ${usb}/class/hub ${usb}/port/dwc2)
+target_compile_definitions(${target} PRIVATE ROLE_RX_8K_PASSTHROUGH AT32F405CCT7 HEXT_VALUE=12000000)
+target_compile_options(${target} PRIVATE -mcpu=cortex-m4 -mthumb -Os -ffunction-sections -fdata-sections)
+target_link_options(${target} PRIVATE -mcpu=cortex-m4 -mthumb -nostartfiles --specs=nosys.specs -Wl,--gc-sections -T${CMAKE_CURRENT_SOURCE_DIR}/cherryuf2.ld)

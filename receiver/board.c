@@ -1,0 +1,184 @@
+#include "at32f402_405.h"
+#include "board.h"
+#include "buttons.h"
+#define PIN(n) (1u << (n))
+#define DCTL (*(volatile uint32_t *)(OTGHS_BASE + 0x804u))
+static volatile bool console_mode, hs_clocked, unplugged;
+static volatile uint32_t ms, last_rx, buttons;
+static volatile bool link;
+static uint8_t last_seq;
+bool board_console(void) { return console_mode; }
+bool board_vbus(void) { return (GPIOA->idt & PIN(9)) != 0; }
+uint32_t board_buttons(void) { return link && ms-last_rx < 150 ? buttons : 0; }
+static void cut_power(void)
+{
+    GPIOA->clr = PIN(8);
+    if (hs_clocked) DCTL |= 2u;
+    unplugged = true;
+}
+void board_attach(volatile uint32_t *dctl)
+{
+    uint32_t mask=__get_PRIMASK();
+    __disable_irq();
+    if (board_vbus() && !unplugged) *dctl &= ~2u;
+    else *dctl |= 2u;
+    __set_PRIMASK(mask);
+}
+void board_sof(void)
+{
+    if (!console_mode && board_vbus() && ((*(volatile uint32_t *)(OTGHS_BASE+0x808) >> 1) & 3u) == 0) {
+        GPIOB->scr = PIN(1);
+        for (unsigned i=0;i<20;i++) __NOP();
+        GPIOB->clr = PIN(1);
+    }
+}
+void SysTick_Handler(void) { ++ms; }
+void EXINT9_5_IRQHandler(void)
+{
+    exint_flag_clear(EXINT_LINE_9);
+    cut_power();
+}
+
+static void spi_snapshot(void)
+{
+    uint8_t raw[12];
+    GPIOA->clr=PIN(4);
+    for (unsigned i=0;i<sizeof(raw);++i) {
+        spi_i2s_data_transmit(SPI1,0);
+        unsigned budget=2000;
+        while (!(SPI1->sts & SPI_I2S_RDBF_FLAG) && --budget) {}
+        if (!budget) { GPIOA->scr=PIN(4); return; }
+        raw[i]=spi_i2s_data_receive(SPI1);
+    }
+    GPIOA->scr=PIN(4);
+    hitbox_packet_t packet;
+    if (!hitbox_packet_decode_sized(&packet,raw,sizeof(raw))) return;
+    if (link && packet.seq_id==last_seq && ms-last_rx<100) return;
+    buttons=hitbox_report_buttons(packet.buttons,packet.flags & HITBOX_FLAG_TOURNAMENT_LOCK);
+    last_seq=packet.seq_id;
+    last_rx=ms;
+    link=true;
+}
+void EXINT0_IRQHandler(void)
+{
+    exint_flag_clear(EXINT_LINE_0);
+    if (board_vbus() && (GPIOB->idt & PIN(0))) spi_snapshot();
+}
+static void pin(gpio_type *port,uint32_t pins,gpio_mode_type mode,gpio_pull_type pull)
+{
+    gpio_init_type io;
+    gpio_default_para_init(&io);
+    io.gpio_pins=pins; io.gpio_mode=mode; io.gpio_pull=pull;
+    io.gpio_drive_strength=GPIO_DRIVE_STRENGTH_STRONGER;
+    gpio_init(port,&io);
+}
+static void clocks(void)
+{
+    crm_reset();
+    flash_psr_set(FLASH_WAIT_CYCLE_6);
+    crm_periph_clock_enable(CRM_PWC_PERIPH_CLOCK,TRUE);
+    pwc_ldo_output_voltage_set(PWC_LDO_OUTPUT_1V3);
+    crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT,TRUE);
+    while (crm_hext_stable_wait()==ERROR) {}
+    crm_pll_config(CRM_PLL_SOURCE_HEXT,72,1,CRM_PLL_FP_4);
+    crm_pllu_div_set(CRM_PLL_FU_18);
+    crm_clock_source_enable(CRM_CLOCK_SOURCE_PLL,TRUE);
+    while (!crm_flag_get(CRM_PLL_STABLE_FLAG)) {}
+    crm_ahb_div_set(CRM_AHB_DIV_1);
+    crm_apb1_div_set(CRM_APB1_DIV_2);
+    crm_apb2_div_set(CRM_APB2_DIV_1);
+    crm_auto_step_mode_enable(TRUE);
+    crm_sysclk_switch(CRM_SCLK_PLL);
+    while(crm_sysclk_switch_status_get()!=CRM_SCLK_PLL) {}
+    crm_auto_step_mode_enable(FALSE);
+    system_core_clock_update();
+}
+static void board_init(void)
+{
+    crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK,TRUE);
+    GPIOA->clr=PIN(8);
+    pin(GPIOA,PIN(8),GPIO_MODE_OUTPUT,GPIO_PULL_NONE);
+    pin(GPIOA,PIN(9),GPIO_MODE_INPUT,GPIO_PULL_NONE);
+    pin(GPIOA,PIN(0),GPIO_MODE_INPUT,GPIO_PULL_UP);
+    crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK,TRUE);
+    crm_periph_clock_enable(CRM_GPIOC_PERIPH_CLOCK,TRUE);
+    GPIOC->scr=PIN(13); GPIOB->scr=PIN(12); GPIOB->clr=PIN(1);
+    pin(GPIOC,PIN(13),GPIO_MODE_OUTPUT,GPIO_PULL_NONE);
+    pin(GPIOB,PIN(1)|PIN(12),GPIO_MODE_OUTPUT,GPIO_PULL_NONE);
+    pin(GPIOB,PIN(0),GPIO_MODE_INPUT,GPIO_PULL_DOWN);
+    GPIOA->scr=PIN(4);
+    pin(GPIOA,PIN(4),GPIO_MODE_OUTPUT,GPIO_PULL_NONE);
+    pin(GPIOA,PIN(5)|PIN(6)|PIN(7),GPIO_MODE_MUX,GPIO_PULL_NONE);
+    for (unsigned i=5;i<=7;++i) gpio_pin_mux_config(GPIOA,i,GPIO_MUX_5);
+    crm_periph_clock_enable(CRM_SPI1_PERIPH_CLOCK,TRUE);
+    spi_init_type spi;
+    spi_default_para_init(&spi);
+    spi.master_slave_mode=SPI_MODE_MASTER;
+    spi.cs_mode_selection=SPI_CS_SOFTWARE_MODE;
+    spi.mclk_freq_division=SPI_MCLK_DIV_32; /* APB2 216 MHz / 32 = 6.75 MHz */
+    spi_init(SPI1,&spi);
+    spi_software_cs_internal_level_set(SPI1,1);
+    spi_enable(SPI1,TRUE);
+    crm_periph_clock_enable(CRM_SCFG_PERIPH_CLOCK,TRUE);
+    scfg_exint_line_config(SCFG_PORT_SOURCE_GPIOB,SCFG_PINS_SOURCE0);
+    scfg_exint_line_config(SCFG_PORT_SOURCE_GPIOA,SCFG_PINS_SOURCE9);
+    exint_init_type ex;
+    exint_default_para_init(&ex); ex.line_enable=TRUE;
+    ex.line_select=EXINT_LINE_0; ex.line_polarity=EXINT_TRIGGER_RISING_EDGE;
+    exint_init(&ex);
+    ex.line_select=EXINT_LINE_9; ex.line_polarity=EXINT_TRIGGER_FALLING_EDGE;
+    exint_init(&ex);
+    NVIC_SetPriority(EXINT9_5_IRQn,0); NVIC_EnableIRQ(EXINT9_5_IRQn);
+    NVIC_SetPriority(EXINT0_IRQn,2); NVIC_EnableIRQ(EXINT0_IRQn);
+}
+static void run(void)
+{
+    clocks(); board_init();
+    SysTick_Config(216000); __enable_irq();
+    bool attached=false, raw=false, pressed=false;
+    uint32_t edge=ms, detached=ms, probe=ms;
+    for (;;) {
+        bool down=!(GPIOA->idt & PIN(0));
+        if (down!=raw) {raw=down;edge=ms;}
+        bool toggle=false;
+        if(ms-edge>=20 && pressed!=raw){pressed=raw;toggle=pressed;}
+        if(toggle) console_mode=!console_mode;
+        if(!board_vbus() || unplugged || toggle){
+            GPIOA->clr=PIN(8);
+            if(attached){device_close();attached=false;}
+            unplugged=false;
+            detached=ms;
+        } else if(!attached && ms-detached>=30) {
+            hs_clocked=true;
+            device_open();
+            attached=true;
+        }
+        if(board_vbus() && (GPIOB->idt & PIN(0)) && ms!=probe){
+            probe=ms;
+            NVIC_SetPendingIRQ(EXINT0_IRQn);
+        }
+        if(link && ms-last_rx<150) GPIOC->clr=PIN(13); else GPIOC->scr=PIN(13);
+        if(console_mode) GPIOB->clr=PIN(12); else GPIOB->scr=PIN(12);
+        __WFI();
+    }
+}
+
+extern uint32_t _estack,_sdata,_edata,_sidata,_sbss,_ebss;
+void Reset_Handler(void);
+extern void OTGHS_IRQHandler(void);
+static void fault(void){NVIC_SystemReset();}
+__attribute__((used,section(".isr_vector")))
+static const uintptr_t vectors[112] = {
+    [0]=(uintptr_t)&_estack,[1]=(uintptr_t)Reset_Handler,[2 ... 111]=(uintptr_t)fault,
+    [15]=(uintptr_t)SysTick_Handler,[16+EXINT0_IRQn]=(uintptr_t)EXINT0_IRQHandler,
+    [16+EXINT9_5_IRQn]=(uintptr_t)EXINT9_5_IRQHandler,[16+OTGHS_IRQn]=(uintptr_t)OTGHS_IRQHandler
+};
+void Reset_Handler(void)
+{
+    __disable_irq();
+    SCB->VTOR=(uintptr_t)vectors;
+    uint32_t *src=&_sidata;
+    for(uint32_t *p=&_sdata;p<&_edata;) *p++=*src++;
+    for(uint32_t *p=&_sbss;p<&_ebss;) *p++=0;
+    run();
+}
