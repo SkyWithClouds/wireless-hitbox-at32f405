@@ -24,6 +24,21 @@ if(found EQUAL -1)
   message(FATAL_ERROR "CherryUSB standard request entry point changed")
 endif()
 string(REPLACE "${anchor}" "${anchor}\n    if (setup->bmRequestType == 0x80 && setup->bRequest == 6 && (setup->wValue >> 8) == 3) { int rc = donor_string_request(setup, data, len); if (rc != -2) return rc == 0; }" core "${core}")
+# Leave EP0 NAKing while the physical device processes a Feature request.
+# J1 SOF and interrupt IN remain on the normal interrupt path.
+function(ep0_hook anchor inserted)
+  string(FIND "${core}" "${anchor}" pos)
+  if(pos EQUAL -1)
+    message(FATAL_ERROR "CherryUSB EP0 hook changed: ${anchor}")
+  endif()
+  string(REPLACE "${anchor}" "${inserted}\n${anchor}" core "${core}")
+  set(core "${core}" PARENT_SCOPE)
+endfunction()
+ep0_hook("memcpy(setup, psetup, 8);" "auth_cancel_ep0();")
+ep0_hook("/* Ask installed handler to process request */" "if (auth_defer_ep0(setup, buf)) return;")
+ep0_hook("/* Received all, send data to handler */" "if (auth_defer_ep0(setup, g_usbd_core[busid].req_data)) return;")
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/ep0_finish.inc finish)
+string(APPEND core "\n${finish}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/board_core.c "#include \"board.h\"\n${core}")
 add_executable(${target} board.c device.c ${CMAKE_CURRENT_BINARY_DIR}/board_dc.c
   ${usb}/class/hid/usbd_hid.c ${CMAKE_CURRENT_BINARY_DIR}/board_core.c ${usb}/port/dwc2/usb_glue_at.c
@@ -37,7 +52,7 @@ target_compile_definitions(${target} PRIVATE ROLE_RX_8K_PASSTHROUGH AT32F405CCT7
 target_compile_options(${target} PRIVATE -mcpu=cortex-m4 -mthumb -Os -ffunction-sections -fdata-sections)
 target_link_options(${target} PRIVATE -mcpu=cortex-m4 -mthumb -nostartfiles --specs=nosys.specs -Wl,--gc-sections -T${CMAKE_CURRENT_SOURCE_DIR}/cherryuf2.ld)
 set(tiny ${CMAKE_CURRENT_SOURCE_DIR}/../deps/tiny/src)
-target_sources(${target} PRIVATE donor.c ${tiny}/tusb.c ${tiny}/host/usbh.c
+target_sources(${target} PRIVATE donor.c ${tiny}/class/hid/hid_host.c ${tiny}/tusb.c ${tiny}/host/usbh.c
   ${tiny}/common/tusb_fifo.c ${tiny}/portable/synopsys/dwc2/dwc2_common.c
   ${tiny}/portable/synopsys/dwc2/hcd_dwc2.c)
 target_include_directories(${target} PRIVATE ${tiny})

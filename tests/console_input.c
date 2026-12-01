@@ -1,3 +1,4 @@
+#include "auth.h"
 #include "console_input.h"
 #include "xinput_report.h"
 #include "buttons.h"
@@ -12,18 +13,30 @@ int main(void)
         assert(hitbox_report_buttons(key,true)==(i<18?key:0));
     }
     assert(hitbox_report_buttons(15,false)==0);
-    uint8_t r[64]={1};
-    console_input(r,64,0x10|9,0x054c,0x09cc,0);
-    assert(r[5]==0x11);
-    memset(r,0,sizeof r); r[0]=0x20;r[3]=14;
-    console_input(r,18,0x10|4,0,0,1);
-    assert(r[4]==0x10 && r[5]==4);
-    memset(r,0x52,sizeof r);
-    uint8_t original[64];memcpy(original,r,64);
-    console_input(r,64,0x7fffff,0x054c,0x0ce6,0);
-    assert(!memcmp(r,original,64));
-    console_input(r,64,0x7fffff,0,0,1);
-    assert(!memcmp(r,original,64));
+    uint8_t r[64];
+    arcade_report(r,0x19,65);
+    assert(r[0]==1 && r[1]==128 && r[5]==0x11 && r[7]==4);
+    assert(auth_caps(arcade_descriptor,sizeof(arcade_descriptor))==15);
+    struct auth_state s={0};
+    uint8_t b[64]={0xf3};
+    assert(auth_accept(&s,0xf3,true,b,8) && auth_complete(&s,0xf3,b));
+    for(unsigned i=0;i<5;i++){
+        b[0]=0xf0;b[1]=17;b[2]=i;
+        assert(auth_accept(&s,0xf0,false,b,64) && auth_complete(&s,0xf0,b));
+    }
+    b[0]=0xf2;b[2]=16;
+    assert(auth_accept(&s,0xf2,true,b,16) && auth_complete(&s,0xf2,b));
+    assert(!auth_accept(&s,0xf1,true,b,64));
+    b[2]=0;assert(auth_complete(&s,0xf2,b));
+    for(unsigned i=0;i<19;i++){
+        b[0]=0xf1;b[2]=i;
+        assert(auth_accept(&s,0xf1,true,b,64) && auth_complete(&s,0xf1,b));
+    }
+    b[0]=0xf0;b[2]=0;assert(auth_complete(&s,0xf0,b));
+    s=(struct auth_state){0}; /* disconnect/rebind */
+    b[2]=1;assert(!auth_accept(&s,0xf0,false,b,64));
+    assert(!auth_accept(&s,0xf1,true,b,64));
+    arcade_report(r,0x20,0);assert(r[5]==0x28);
     uint8_t xusb[20];
     xusb_report(xusb, (1u<<18) | (1u<<14) | 0x11u);
     assert(xusb[0]==0 && xusb[1]==20 && xusb[2]==0x11 && xusb[3]==0x10);

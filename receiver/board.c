@@ -147,7 +147,7 @@ static void run(void)
 {
     clocks(); board_init();
     SysTick_Config(216000); __enable_irq();
-    bool attached=false, host=false, profile=false, raw=false, pressed=false;
+    bool attached=false, host=false, raw=false, pressed=false;
     NVIC_DisableIRQ(OTGFS1_IRQn);
     crm_periph_clock_enable(CRM_OTGFS1_PERIPH_CLOCK,FALSE);
     uint32_t edge=ms, detached=ms, probe=ms;
@@ -162,23 +162,15 @@ static void run(void)
             if(attached){device_close();attached=false;}
             if(host){donor_stop();host=false;}
             if(toggle)console_mode=!console_mode;
-            profile=false;
             unplugged=false;
             detached=ms;
         } else if(!attached && ms-detached>=30) {
             if(console_mode && !host)host=donor_start();
-            profile=host && donor_ready();
             hs_clocked=true;
             device_open();
             attached=true;
         }
-        if(host){
-            donor_poll();
-
-            if(attached && profile!=donor_ready()){
-                device_close();attached=false;detached=ms;
-            }
-        }
+        if(host)donor_poll();
         if(attached && console_mode)device_poll();
         if(board_vbus() && (GPIOB->idt & PIN(0)) && ms!=probe){
             probe=ms;
