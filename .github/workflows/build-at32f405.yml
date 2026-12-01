@@ -3,6 +3,7 @@ name: Build and Test at32f405
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -23,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: SkyWithClouds/wireless-hitbox-nrf52840
-          ref: 59482ddaee8810df86554c4d3f17278d2db5434b
+          ref: 99e55a96e43a0c12d2ebbe2a7bf8173d5bdfbf92
           path: peer
           persist-credentials: false
       - name: Verify protocol and golden-vector parity
@@ -118,7 +119,9 @@ jobs:
           path: deps/loader/lib/CherryUSB
           persist-credentials: false
       - name: Build separate PCB4_1 first-flash loader
-        run: python3 bootloader/build.py
+        run: |
+          python3 bootloader/build.py
+          (cd first-flash && sha256sum *.elf *.hex *.bin > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: pcb41-cherryuf2-first-flash
@@ -144,3 +147,55 @@ jobs:
           name: v2_rx_at32f405_xinput
           path: xusb/
           if-no-files-found: error
+
+      - name: Check flash, RAM and static stack budgets
+        run: |
+          for build in image image-xusb; do
+            python3 tools/stack_budget.py "$build/v2_rx_at32f405_8k.elf" "$build" 4096 | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          python3 tools/stack_budget.py first-flash/cherryuf2_pcb41.elf deps/loader/ports/ArteryTek/at32f402_405/.build 4096 | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: Verify release manifest for every target
+        run: |
+          python3 tools/release_assets.py dist xusb first-flash
+          (cd release-assets && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets/
+          if-no-files-found: error
+
+  release:
+    name: Publish verified tag assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: protocol
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: assets
+      - name: Publish after all assets are uploaded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd assets
+          sha256sum -c SHA256SUMS
+          if gh release view "$TAG" --json isDraft >/dev/null 2>&1; then
+            if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" == false ]]; then
+              gh release download "$TAG" --dir "$RUNNER_TEMP/published"
+              diff -qr . "$RUNNER_TEMP/published"
+              exit 0
+            fi
+          else
+            gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes "Firmware built from $GITHUB_SHA. Verify downloads with SHA256SUMS."
+          fi
+          gh release upload "$TAG" ./* --clobber
+          gh release edit "$TAG" --draft=false

@@ -49,7 +49,7 @@ endforeach()
 target_include_directories(${target} PRIVATE . ../common ${lib}/drivers/inc ${device}
   ${lib}/cmsis/cm4/core_support ${usb} ${usb}/core ${usb}/common ${usb}/class/hid ${usb}/class/hub ${usb}/port/dwc2)
 target_compile_definitions(${target} PRIVATE ROLE_RX_8K_PASSTHROUGH AT32F405CCT7 HEXT_VALUE=12000000)
-target_compile_options(${target} PRIVATE -mcpu=cortex-m4 -mthumb -Os -ffunction-sections -fdata-sections)
+target_compile_options(${target} PRIVATE -fstack-usage -mcpu=cortex-m4 -mthumb -Os -ffunction-sections -fdata-sections)
 target_link_options(${target} PRIVATE -mcpu=cortex-m4 -mthumb -nostartfiles --specs=nosys.specs -Wl,--gc-sections -T${CMAKE_CURRENT_SOURCE_DIR}/cherryuf2.ld)
 set(tiny ${CMAKE_CURRENT_SOURCE_DIR}/../deps/tiny/src)
 target_sources(${target} PRIVATE donor.c ${tiny}/class/hid/hid_host.c ${tiny}/tusb.c ${tiny}/host/usbh.c

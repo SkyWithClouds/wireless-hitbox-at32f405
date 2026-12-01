@@ -25,7 +25,7 @@ replace(board / "board.mk", "-DAT32F405CCU7", "-DAT32F405CCT7 -DBOOTUF2_BUS_ID_F
 replace(port / "at32f402_405_conf.h", "// #define EXINT_MODULE_ENABLED", "#define EXINT_MODULE_ENABLED")
 shutil.copyfile(root / "bootloader/pcb41.c", port / "pcb41.c")
 with (board / "board.mk").open("a") as f:
-    f.write("\nCFLAGS += -std=gnu11 -Oz\nSRC_C += $(AT_DRIVERS)/src/at32f402_405_exint.c $(AT_DRIVERS)/src/at32f402_405_pwc.c\n")
+    f.write("\nCFLAGS += -fstack-usage -std=gnu11 -Oz\nSRC_C += $(AT_DRIVERS)/src/at32f402_405_exint.c $(AT_DRIVERS)/src/at32f402_405_pwc.c\n")
 replace(port / "ld/AT32F405xC_FLASH.ld", "LENGTH = 256K", "LENGTH = 16K")
 replace(port / "ld/AT32F405xC_FLASH.ld", "96K - 4", "96K - 8")
 # The fork's DWC2 sources use CMSIS's SystemCoreClock alias for the
