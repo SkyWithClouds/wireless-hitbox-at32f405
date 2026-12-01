@@ -52,7 +52,7 @@ target_compile_definitions(${target} PRIVATE ROLE_RX_8K_PASSTHROUGH AT32F405CCT7
 target_compile_options(${target} PRIVATE -fstack-usage -mcpu=cortex-m4 -mthumb -Os -ffunction-sections -fdata-sections)
 target_link_options(${target} PRIVATE -mcpu=cortex-m4 -mthumb -nostartfiles --specs=nosys.specs -Wl,--gc-sections -T${CMAKE_CURRENT_SOURCE_DIR}/cherryuf2.ld)
 set(tiny ${CMAKE_CURRENT_SOURCE_DIR}/../deps/tiny/src)
-target_sources(${target} PRIVATE donor.c ${tiny}/class/hid/hid_host.c ${tiny}/tusb.c ${tiny}/host/usbh.c
+target_sources(${target} PRIVATE donor.c donor_transport.c ${tiny}/class/hid/hid_host.c ${tiny}/tusb.c ${tiny}/host/usbh.c
   ${tiny}/common/tusb_fifo.c ${tiny}/portable/synopsys/dwc2/dwc2_common.c
   ${tiny}/portable/synopsys/dwc2/hcd_dwc2.c)
 target_include_directories(${target} PRIVATE ${tiny})

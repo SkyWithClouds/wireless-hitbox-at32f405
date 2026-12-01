@@ -13,3 +13,7 @@ add_test(NAME console_mapping_and_opaque_auth COMMAND console_test)
 add_executable(power_policy_test tests/power_policy.c)
 target_include_directories(power_policy_test PRIVATE receiver)
 add_test(NAME vbus_mode_power_interlock COMMAND power_policy_test)
+
+add_executable(donor_transport_test tests/donor_transport.c receiver/donor_transport.c)
+target_include_directories(donor_transport_test PRIVATE tests/fake_usb receiver)
+add_test(NAME physical_feature_transport_timeout_unplug_rebind COMMAND donor_transport_test)
