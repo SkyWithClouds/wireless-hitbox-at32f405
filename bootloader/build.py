@@ -33,6 +33,7 @@ replace(port / "ld/AT32F405xC_FLASH.ld", "96K - 4", "96K - 8")
 for port_src in (src / "lib/CherryUSB/port/dwc2").glob("*.[ch]"):
     code = port_src.read_text()
     fixed = code.replace("extern uint32_t SystemCoreClock;", "extern unsigned int SystemCoreClock;")
+    fixed = fixed.replace("\nuint32_t SystemCoreClock;", "\n/* SystemCoreClock is provided by the Artery BSP. */")
     if fixed != code:
         port_src.write_text(fixed)
 uf = src / "src/bootuf2.c"
