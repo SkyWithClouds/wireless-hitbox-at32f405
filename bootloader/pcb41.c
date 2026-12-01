@@ -15,10 +15,17 @@ void board_dfu_init(void)
     exint_default_para_init(&ex);
     ex.line_enable=TRUE; ex.line_select=EXINT_LINE_9;
     ex.line_polarity=EXINT_TRIGGER_FALLING_EDGE;
+    /* Filter brief highs before arming. Keep the host switch off throughout. */
+    for (unsigned stable = 0; stable < 256; ) {
+        if (GPIOA->idt & GPIO_PINS_9) ++stable;
+        else stable = 0;
+    }
+    exint_flag_clear(EXINT_LINE_9);
+    NVIC_ClearPendingIRQ(EXINT9_5_IRQn);
     exint_init(&ex);
     NVIC_SetPriority(EXINT9_5_IRQn,0);
     NVIC_EnableIRQ(EXINT9_5_IRQn);
-    while(!(GPIOA->idt & GPIO_PINS_9)) {}
+    if (!(GPIOA->idt & GPIO_PINS_9)) NVIC_SystemReset();
 }
 void EXINT9_5_IRQHandler(void)
 {
