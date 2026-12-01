@@ -44,9 +44,7 @@ bool donor_start(void)
     const tusb_rhport_init_t init={.role=TUSB_ROLE_HOST,.speed=TUSB_SPEED_FULL};
     running=true;
     if(!tuh_rhport_init(0,&init)){donor_stop();return false;}
-    __disable_irq();
-    if(board_console() && board_vbus()) GPIOA->scr=1u<<8;
-    __enable_irq();
+    if(!board_enable_host_power()){donor_stop();return false;}
     return true;
 }
 void donor_stop(void)
@@ -159,7 +157,7 @@ void donor_configured(bool enabled)
     configured=enabled;in_waiting=false;
     if(enabled && donor.out_ep && !out_pending && !out_queued)upstream_read();
 }
-void donor_in_complete(void){in_pending=false;}
+
 void donor_out(uint32_t len){if(len<=donor.out_size){out_length=len;out_queued=true;}}
 void donor_poll(void)
 {
@@ -171,7 +169,7 @@ void donor_poll(void)
         ready=donor.gip || donor_control(setup,donor.report)==donor.report_len;
     }
     if(!configured || !ready)return;
-    if(in_waiting && upstream_send(incoming,in_length)){in_waiting=false;in_pending=true;}
+    if(in_waiting && upstream_send(incoming,in_length)){in_waiting=false;}
     else if(!in_pending && !in_waiting){
         tuh_xfer_t x={.daddr=addr,.ep_addr=donor.in_ep,.buflen=donor.in_size,
             .buffer=incoming,.complete_cb=incoming_done};

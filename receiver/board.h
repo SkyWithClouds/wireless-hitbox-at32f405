@@ -10,3 +10,4 @@ void device_open(void);
 void device_close(void);
 void device_poll(void);
 int donor_string_request(void *setup,uint8_t **data,uint32_t *len);
+bool board_enable_host_power(void);

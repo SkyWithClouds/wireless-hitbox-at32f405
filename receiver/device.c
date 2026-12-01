@@ -49,6 +49,7 @@ static const struct usb_descriptor desc = {
 };
 static struct usbd_interface interface;
 static uint8_t wire[20] __attribute__((aligned(4)));
+static uint8_t upstream_packet[64] __attribute__((aligned(4)));
 static uint8_t feedback[32] __attribute__((aligned(4)));
 static bool configured, busy;
 static void queue_report(void)
@@ -66,8 +67,7 @@ static void queue_report(void)
 static void complete(uint8_t bus,uint8_t ep,uint32_t bytes)
 {
     busy=false;
-    if(proxy)donor_in_complete();
-    else queue_report();
+    if(!proxy)queue_report();
 }
 static struct usbd_endpoint endpoint={.ep_addr=0x81,.ep_cb=complete};
 static void event(uint8_t bus,uint8_t e)
@@ -114,9 +114,10 @@ void device_poll(void)
 }
 bool upstream_send(uint8_t *data,unsigned len)
 {
-    if(!configured || !proxy || busy || !board_vbus())return false;
+    if(!configured || !proxy || busy || !board_vbus() || len>sizeof(upstream_packet))return false;
     busy=true;
-    if(usbd_ep_start_write(0,0x81,data,len)<0){busy=false;return false;}
+    memcpy(upstream_packet,data,len);
+    if(usbd_ep_start_write(0,0x81,upstream_packet,len)<0){busy=false;return false;}
     return true;
 }
 void upstream_read(void)

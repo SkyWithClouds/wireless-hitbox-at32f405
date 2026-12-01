@@ -1,6 +1,7 @@
 #include "at32f402_405.h"
 #include "board.h"
 #include "buttons.h"
+#include "power_policy.h"
 #include "donor.h"
 #define PIN(n) (1u << (n))
 #define DCTL (*(volatile uint32_t *)(OTGHS_BASE + 0x804u))
@@ -21,9 +22,18 @@ void board_attach(volatile uint32_t *dctl)
 {
     uint32_t mask=__get_PRIMASK();
     __disable_irq();
-    if (board_vbus() && !unplugged) *dctl &= ~2u;
+    if (j1_can_attach(board_vbus(),unplugged)) *dctl &= ~2u;
     else *dctl |= 2u;
     __set_PRIMASK(mask);
+}
+bool board_enable_host_power(void)
+{
+    uint32_t mask=__get_PRIMASK();
+    __disable_irq();
+    bool allow=j2_can_power(board_vbus(),unplugged,console_mode);
+    if(allow) GPIOA->scr=PIN(8); else GPIOA->clr=PIN(8);
+    __set_PRIMASK(mask);
+    return allow;
 }
 void board_sof(void)
 {

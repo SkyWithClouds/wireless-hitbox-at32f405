@@ -15,7 +15,7 @@ bool donor_ready(void);
 void donor_configured(bool enabled);
 int donor_control(const void *setup, uint8_t *data);
 void donor_out(uint32_t len);
-void donor_in_complete(void);
+
 extern uint8_t donor_out_data[64];
 bool upstream_send(uint8_t *data, unsigned len);
 void upstream_read(void);
