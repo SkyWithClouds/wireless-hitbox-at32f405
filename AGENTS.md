@@ -14,7 +14,7 @@ All development, building, testing, and artifact packaging must run on GitHub (`
 2. **CRITICAL LAW — `PA9 (VBUS_DET)` Silent Mode**:
    - `PA9` senses `J1` Type-C 5V via 1:1 divider (~2.5V when plugged).
    - **When `VBUS_DET == LOW`** (e.g., user plugged only the `SuperMini` USB port to flash nRF UF2), **`AT32` MUST stay silent**: do NOT attach `OTGHS1` USB Device, and keep `PA8 (USB_HOST_EN)` LOW / Hi-Z (never enable `U6 MT9700`).
-3. **Dual USB Stack (CherryUSB)**:
+3. **Dual USB Stack (CherryUSB Device + TinyUSB FIFO Host)**:
    - **PC Mode (default)**: `OTGHS1` (Pin 26/27) enumerates **USB 2.0 High-Speed 8 kHz** (`bInterval = 1`, 125 µs) HID Gamepad / XInput.
    - **PS5 / Console Mode (toggled via `PA0 BTN_MODE`)**: `OTGHS1` **MUST downgrade to USB Full-Speed (1000 Hz)** descriptor — NEVER send 8 kHz reports to PS5. Simultaneously enable `OTGFS` (`PA11/PA12`) as **USB Host** + assert `PA8 (USB_HOST_EN)` for PS4/PS5/Xbox auth dongle passthrough.
    - Status LEDs (active low): `PC13 = LED_RF`, `PB12 = LED_MODE`.

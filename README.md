@@ -24,3 +24,5 @@ V2 一体式 8kHz 无线 Hitbox 项目 **AT32F405CCT7 接收端主控固件仓�
 ```
 
 详细硬件引脚表与协议定义见 [docs/SPEC_OVERVIEW.md](docs/SPEC_OVERVIEW.md)。
+
+按[首板 PC 清单](docs/PC_BENCH.md)区分空片首刷、日常 UF2 更新及两种 USB 速率。默认应用对应 23 键 HID，另有独立的 [XInput 应用](docs/PC_XINPUT.md)。[按键表](docs/BUTTONS.md)与 nRF 仓直接比对。
