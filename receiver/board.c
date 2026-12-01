@@ -7,7 +7,7 @@
 #define DCTL (*(volatile uint32_t *)(OTGHS_BASE + 0x804u))
 static volatile bool console_mode, hs_clocked, unplugged;
 static volatile uint32_t ms, last_rx, buttons;
-static volatile bool link;
+static volatile bool link, pair_pulse;
 static uint8_t last_seq;
 bool board_console(void) { return console_mode; }
 bool board_vbus(void) { return (GPIOA->idt & PIN(9)) != 0; }
@@ -37,7 +37,7 @@ bool board_enable_host_power(void)
 }
 void board_sof(void)
 {
-    if (!console_mode && board_vbus() && ((*(volatile uint32_t *)(OTGHS_BASE+0x808) >> 1) & 3u) == 0) {
+    if (!pair_pulse && !console_mode && board_vbus() && ((*(volatile uint32_t *)(OTGHS_BASE+0x808) >> 1) & 3u) == 0) {
         GPIOB->scr = PIN(1);
         for (unsigned i=0;i<20;i++) __NOP();
         GPIOB->clr = PIN(1);
@@ -150,12 +150,24 @@ static void run(void)
     bool attached=false, host=false, raw=false, pressed=false;
     NVIC_DisableIRQ(OTGFS1_IRQn);
     crm_periph_clock_enable(CRM_OTGFS1_PERIPH_CLOCK,FALSE);
-    uint32_t edge=ms, detached=ms, probe=ms;
+    uint32_t edge=ms, detached=ms, probe=ms, held_since=ms, pulse_start=ms;
+    bool long_press=false, boot_hold=!(GPIOA->idt & PIN(0));
+    if(boot_hold)console_mode=true;
     for (;;) {
         bool down=!(GPIOA->idt & PIN(0));
         if (down!=raw) {raw=down;edge=ms;}
         bool toggle=false;
-        if(ms-edge>=20 && pressed!=raw){pressed=raw;toggle=pressed;}
+        if(ms-edge>=20 && pressed!=raw){
+            pressed=raw;
+            if(pressed){held_since=ms;long_press=false;}
+            else {toggle=!long_press && !boot_hold;boot_hold=false;}
+        }
+        if(pressed && !long_press && board_vbus() && ms-held_since>=3000){
+            long_press=true;pair_pulse=true;pulse_start=ms;GPIOB->scr=PIN(1);
+        }
+        if(pair_pulse && (!board_vbus() || ms-pulse_start>=20)){
+            GPIOB->clr=PIN(1);pair_pulse=false;
+        }
         
         if(!board_vbus() || unplugged || toggle){
             GPIOA->clr=PIN(8);
