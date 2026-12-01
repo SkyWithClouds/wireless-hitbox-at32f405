@@ -7,9 +7,10 @@ static inline void arcade_report(uint8_t r[64], uint32_t b, unsigned counter)
     static const uint8_t hat[16]={8,0,4,8,6,7,5,8,2,1,3,8,8,8,8,8};
     memset(r,0,64);
     r[0]=1;
-    r[1]=r[2]=r[3]=r[4]=128;
+    for(unsigned i=0;i<4;i++)r[1+i]=(b & (1u<<(14+i))) ? 255 : 128;
     r[5]=(b&0xf0)|hat[b&15];
     r[6]=((b>>8)&15)|((b>>15)&0x10)|((b>>13)&0x20)|((b>>6)&0xc0);
+    if(b & (1u<<22))r[6]|=0x10;  // Capture uses the PS Share button.
     r[7]=((counter&63)<<2)|((b>>20)&3);
     r[8]=(b&(1u<<10))?255:0;
     r[9]=(b&(1u<<11))?255:0;

@@ -16,6 +16,8 @@ int main(void)
     uint8_t r[64];
     arcade_report(r,0x19,65);
     assert(r[0]==1 && r[1]==128 && r[5]==0x11 && r[7]==4);
+    for(unsigned i=0;i<4;i++){arcade_report(r,1u<<(14+i),0);assert(r[i+1]==255);}
+    arcade_report(r,1u<<22,0);assert(r[6]==0x10);
     assert(auth_caps(arcade_descriptor,sizeof(arcade_descriptor))==15);
     struct auth_state s={0};
     uint8_t b[64]={0xf3};
