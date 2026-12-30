@@ -51,18 +51,58 @@ void EXINT9_5_IRQHandler(void)
     cut_power();
 }
 
+#define SPI_CS_SETUP_ITERS 120u /* >= 360 cycles (~1.67 us @ 216 MHz), covers nRF52840 t_SPIS,CSN,SCK >= 1.0 us + 470 ohm RC */
+#define SPI_CS_HOLD_ITERS   40u /* >= 120 cycles (~0.56 us @ 216 MHz) */
+static inline void spi_wait_iters(uint32_t iters)
+{
+    if (!iters) return;
+    __asm volatile (
+        "1: subs %0, %0, #1\n"
+        "   bne  1b\n"
+        : "+r" (iters)
+        :
+        : "cc", "memory"
+    );
+}
+
+static bool spi_wait_flag(uint32_t mask, uint32_t expected)
+{
+    for (unsigned n = 0; n < 4000u; ++n) {
+        if ((SPI1->sts & mask) == expected) return true;
+    }
+    return false;
+}
+
+static void spi_init_bus(void)
+{
+    GPIOA->scr = PIN(4);
+    spi_enable(SPI1, FALSE);
+    spi_i2s_reset(SPI1);
+    spi_init_type spi;
+    spi_default_para_init(&spi);
+    spi.master_slave_mode = SPI_MODE_MASTER;
+    spi.cs_mode_selection = SPI_CS_SOFTWARE_MODE;
+    spi.mclk_freq_division = SPI_MCLK_DIV_32; /* APB2 216 MHz / 32 = 6.75 MHz */
+    spi_init(SPI1, &spi);
+    spi_software_cs_internal_level_set(SPI1, 1);
+    spi_enable(SPI1, TRUE);
+}
+
 static void spi_snapshot(void)
 {
     uint8_t raw[12];
-    GPIOA->clr=PIN(4);
-    for (unsigned i=0;i<sizeof(raw);++i) {
-        spi_i2s_data_transmit(SPI1,0);
-        unsigned budget=2000;
-        while (!(SPI1->sts & SPI_I2S_RDBF_FLAG) && --budget) {}
-        if (!budget) { GPIOA->scr=PIN(4); return; }
-        raw[i]=spi_i2s_data_receive(SPI1);
+    for (unsigned d = 0; d < 4u && (SPI1->sts & SPI_I2S_RDBF_FLAG); ++d) (void)spi_i2s_data_receive(SPI1);
+    GPIOA->clr = PIN(4);
+    spi_wait_iters(SPI_CS_SETUP_ITERS);
+    for (unsigned i = 0; i < sizeof(raw); ++i) {
+        if (!spi_wait_flag(SPI_I2S_TDBE_FLAG, SPI_I2S_TDBE_FLAG)) goto timeout;
+        spi_i2s_data_transmit(SPI1, 0);
+        if (!spi_wait_flag(SPI_I2S_RDBF_FLAG, SPI_I2S_RDBF_FLAG)) goto timeout;
+        raw[i] = (uint8_t)spi_i2s_data_receive(SPI1);
     }
-    GPIOA->scr=PIN(4);
+    if (!spi_wait_flag(SPI_I2S_BF_FLAG, 0)) goto timeout;
+    spi_wait_iters(SPI_CS_HOLD_ITERS);
+    GPIOA->scr = PIN(4);
     hitbox_packet_t packet;
     if (!hitbox_packet_decode_sized(&packet,raw,sizeof(raw))) return;
     if (link && packet.seq_id==last_seq && ms-last_rx<100) return;
@@ -70,6 +110,11 @@ static void spi_snapshot(void)
     last_seq=packet.seq_id;
     last_rx=ms;
     link=true;
+    return;
+timeout:
+    GPIOA->scr = PIN(4);
+    spi_init_bus();
+    return;
 }
 void EXINT0_IRQHandler(void)
 {
@@ -120,17 +165,10 @@ static void board_init(void)
     pin(GPIOB,PIN(0),GPIO_MODE_INPUT,GPIO_PULL_DOWN);
     GPIOA->scr=PIN(4);
     pin(GPIOA,PIN(4),GPIO_MODE_OUTPUT,GPIO_PULL_NONE);
+    for (unsigned i = 5; i <= 7; ++i) gpio_pin_mux_config(GPIOA, i, GPIO_MUX_5);
     pin(GPIOA,PIN(5)|PIN(6)|PIN(7),GPIO_MODE_MUX,GPIO_PULL_NONE);
-    for (unsigned i=5;i<=7;++i) gpio_pin_mux_config(GPIOA,i,GPIO_MUX_5);
     crm_periph_clock_enable(CRM_SPI1_PERIPH_CLOCK,TRUE);
-    spi_init_type spi;
-    spi_default_para_init(&spi);
-    spi.master_slave_mode=SPI_MODE_MASTER;
-    spi.cs_mode_selection=SPI_CS_SOFTWARE_MODE;
-    spi.mclk_freq_division=SPI_MCLK_DIV_32; /* APB2 216 MHz / 32 = 6.75 MHz */
-    spi_init(SPI1,&spi);
-    spi_software_cs_internal_level_set(SPI1,1);
-    spi_enable(SPI1,TRUE);
+    spi_init_bus();
     crm_periph_clock_enable(CRM_SCFG_PERIPH_CLOCK,TRUE);
     scfg_exint_line_config(SCFG_PORT_SOURCE_GPIOB,SCFG_PINS_SOURCE0);
     scfg_exint_line_config(SCFG_PORT_SOURCE_GPIOA,SCFG_PINS_SOURCE9);
