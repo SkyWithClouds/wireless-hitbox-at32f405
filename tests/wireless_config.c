@@ -366,6 +366,7 @@ static void test_session_game_frame_idle_and_usb_reset(void)
     /* A fresh beacon must work even if the PC enumerates during the window. */
     wc_spi_complete(&c, poll, 70500);
     assert(wc_host_submit(&c, req, 70501));
+    uint8_t interrupted_tid = c.tid;
     wc_usb_reset(&c, 70510);
     assert(!wc_session_active(&c));
     assert(!wc_take_response(&c, out));
@@ -373,7 +374,7 @@ static void test_session_game_frame_idle_and_usb_reset(void)
     assert(wc_session_active(&c));
     assert(wc_host_submit(&c, req, 70530));
     wc_spi_prepare(&c, poll);
-    assert(poll[1] != 3 && poll[1] != 0);
+    assert(poll[1] != interrupted_tid && poll[1] != 0);
     wc_note_game_frame(&c, 70600);
     assert(!wc_pauses_game(&c));
     wc_spi_complete(&c, poll, 70610);

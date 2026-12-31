@@ -53,7 +53,7 @@ int main(void)
     const uint8_t *xusb = find_descriptor(xusb_cfg, sizeof(xusb_cfg), 0x21, 0);
     assert(hid && xusb);
     assert(hid[0] == 9 && hid[7] == WHID_REPORT_DESC_LEN && hid[8] == 0);
-    assert(hid[3] == 0x11 && hid[4] == 0x01);
+    assert(hid[2] == 0x11 && hid[3] == 0x01);
     assert(xusb[0] == 17 && xusb[6] == 0x81 && xusb[7] == 20);
 
     const uint8_t *ep_in_xusb = find_descriptor(xusb_cfg, sizeof(xusb_cfg), 5, 0);
