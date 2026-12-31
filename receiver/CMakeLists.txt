@@ -40,7 +40,7 @@ ep0_hook("/* Received all, send data to handler */" "if (auth_defer_ep0(setup, g
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/ep0_finish.inc finish)
 string(APPEND core "\n${finish}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/board_core.c "#include \"board.h\"\n${core}")
-add_executable(${target} board.c device.c ${CMAKE_CURRENT_BINARY_DIR}/board_dc.c
+add_executable(${target} board.c device.c wireless_config.c ${CMAKE_CURRENT_BINARY_DIR}/board_dc.c
   ${usb}/class/hid/usbd_hid.c ${CMAKE_CURRENT_BINARY_DIR}/board_core.c ${usb}/port/dwc2/usb_glue_at.c
   ${device}/system_at32f402_405.c)
 foreach(driver IN ITEMS crm gpio spi flash exint scfg pwc)

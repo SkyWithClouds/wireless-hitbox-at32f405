@@ -2,7 +2,7 @@ name: Build and Test at32f405
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/radio-xinput']
     tags: ['v*']
   pull_request:
     branches: [main]

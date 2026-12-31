@@ -1,17 +1,71 @@
 #include "at32f402_405.h"
 #include "board.h"
 #include "buttons.h"
+#include <string.h>
 #include "power_policy.h"
 #include "donor.h"
+#ifdef PCB41_XINPUT
+#include "wireless_config.h"
+static wc_transport_t config_state;
+#endif
 #define PIN(n) (1u << (n))
 #define DCTL (*(volatile uint32_t *)(OTGHS_BASE + 0x804u))
 static volatile bool console_mode, hs_clocked, unplugged;
 static volatile uint32_t ms, last_rx, buttons;
 static volatile bool link, pair_pulse;
 static uint8_t last_seq;
+#ifdef PCB41_XINPUT
+static void irq_lock(uint32_t *mask)
+{
+    *mask = __get_PRIMASK();
+    __disable_irq();
+}
+static void irq_unlock(uint32_t mask) { __set_PRIMASK(mask); }
+bool board_config_submit(const uint8_t req[64])
+{
+    if (console_mode) return false;
+    uint32_t mask; irq_lock(&mask);
+    bool ok=wc_host_submit(&config_state,req,ms);
+    irq_unlock(mask);
+    return ok;
+}
+bool board_config_take_response(uint8_t out[64])
+{
+    if (console_mode) return false;
+    uint32_t mask; irq_lock(&mask);
+    bool got=wc_take_response(&config_state,out);
+    irq_unlock(mask);
+    return got;
+}
+void board_config_tick(void)
+{
+    uint32_t mask; irq_lock(&mask);
+    wc_tick(&config_state,ms);
+    irq_unlock(mask);
+}
+void board_config_usb_reset(void)
+{
+    uint32_t mask; irq_lock(&mask);
+    wc_usb_reset(&config_state,ms);
+    irq_unlock(mask);
+}
+bool board_config_active(void)
+{
+    if (console_mode) return false;
+    uint32_t mask; irq_lock(&mask);
+    bool active=wc_pauses_game(&config_state);
+    irq_unlock(mask);
+    return active;
+}
+#endif
 bool board_console(void) { return console_mode; }
 bool board_vbus(void) { return (GPIOA->idt & PIN(9)) != 0; }
-uint32_t board_buttons(void) { return link && ms-last_rx < 150 ? buttons : 0; }
+uint32_t board_buttons(void) {
+#ifdef PCB41_XINPUT
+    if (board_config_active()) return 0;
+#endif
+    return link && ms-last_rx < 150 ? buttons : 0;
+}
 static void cut_power(void)
 {
     GPIOA->clr = PIN(8);
@@ -91,20 +145,36 @@ static void spi_init_bus(void)
 static void spi_snapshot(void)
 {
     uint8_t raw[12];
+#ifdef PCB41_XINPUT
+    bool config_io = !console_mode;
+    uint8_t mosi[12];
+    if (config_io) wc_spi_prepare(&config_state, mosi);
+    else memset(mosi, 0, sizeof(mosi));
+#endif
     for (unsigned d = 0; d < 4u && (SPI1->sts & SPI_I2S_RDBF_FLAG); ++d) (void)spi_i2s_data_receive(SPI1);
     GPIOA->clr = PIN(4);
     spi_wait_iters(SPI_CS_SETUP_ITERS);
     for (unsigned i = 0; i < sizeof(raw); ++i) {
         if (!spi_wait_flag(SPI_I2S_TDBE_FLAG, SPI_I2S_TDBE_FLAG)) goto timeout;
+#ifdef PCB41_XINPUT
+        spi_i2s_data_transmit(SPI1, config_io ? mosi[i] : 0);
+#else
         spi_i2s_data_transmit(SPI1, 0);
+#endif
         if (!spi_wait_flag(SPI_I2S_RDBF_FLAG, SPI_I2S_RDBF_FLAG)) goto timeout;
         raw[i] = (uint8_t)spi_i2s_data_receive(SPI1);
     }
     if (!spi_wait_flag(SPI_I2S_BF_FLAG, 0)) goto timeout;
     spi_wait_iters(SPI_CS_HOLD_ITERS);
     GPIOA->scr = PIN(4);
+#ifdef PCB41_XINPUT
+    if (config_io) wc_spi_complete(&config_state, raw, ms);
+#endif
     hitbox_packet_t packet;
-    if (!hitbox_packet_decode_sized(&packet,raw,sizeof(raw))) return;
+    if (!hitbox_packet_decode_sized(&packet, raw, sizeof(raw))) return;
+#ifdef PCB41_XINPUT
+    if (config_io) wc_note_game_frame(&config_state, ms);
+#endif
     if (link && packet.seq_id==last_seq && ms-last_rx<100) return;
     buttons=hitbox_report_buttons(packet.buttons,packet.flags & HITBOX_FLAG_TOURNAMENT_LOCK);
     last_seq=packet.seq_id;
@@ -114,6 +184,12 @@ static void spi_snapshot(void)
 timeout:
     GPIOA->scr = PIN(4);
     spi_init_bus();
+#ifdef PCB41_XINPUT
+    if (config_io) {
+        static const uint8_t no_frame[12] = {0};
+        wc_spi_complete(&config_state, no_frame, ms);
+    }
+#endif
     return;
 }
 void EXINT0_IRQHandler(void)
@@ -152,6 +228,9 @@ static void clocks(void)
 }
 static void board_init(void)
 {
+#ifdef PCB41_XINPUT
+    wc_init(&config_state);
+#endif
     crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK,TRUE);
     GPIOA->clr=PIN(8);
     pin(GPIOA,PIN(8),GPIO_MODE_OUTPUT,GPIO_PULL_NONE);
@@ -222,6 +301,9 @@ static void run(void)
         }
         if(host)donor_poll();
         if(attached && console_mode)device_poll();
+#ifdef PCB41_XINPUT
+        board_config_tick();
+#endif
         if(board_vbus() && (GPIOB->idt & PIN(0)) && ms!=probe){
             probe=ms;
             NVIC_SetPendingIRQ(EXINT0_IRQn);

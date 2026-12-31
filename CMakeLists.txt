@@ -17,3 +17,11 @@ add_test(NAME vbus_mode_power_interlock COMMAND power_policy_test)
 add_executable(donor_transport_test tests/donor_transport.c receiver/donor_transport.c)
 target_include_directories(donor_transport_test PRIVATE tests/fake_usb receiver)
 add_test(NAME physical_feature_transport_timeout_unplug_rebind COMMAND donor_transport_test)
+
+add_executable(wireless_config_test tests/wireless_config.c receiver/wireless_config.c)
+target_include_directories(wireless_config_test PRIVATE receiver common)
+add_test(NAME wireless_spi_config_framing_timeout_retry COMMAND wireless_config_test)
+
+add_executable(xinput_composite_test tests/xinput_composite.c)
+target_include_directories(xinput_composite_test PRIVATE receiver)
+add_test(NAME xinput_composite_descriptors_msos_webhid COMMAND xinput_composite_test)
