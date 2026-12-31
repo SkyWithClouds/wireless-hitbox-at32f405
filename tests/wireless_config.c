@@ -377,6 +377,7 @@ static void test_session_game_frame_idle_and_usb_reset(void)
     assert(poll[1] != interrupted_tid && poll[1] != 0);
     wc_note_game_frame(&c, 70600);
     assert(!wc_pauses_game(&c));
+    make_poll(poll);
     wc_spi_complete(&c, poll, 70610);
     assert(wc_session_active(&c));
 }
