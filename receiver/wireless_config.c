@@ -210,9 +210,8 @@ void wc_usb_reset(wc_transport_t *c, uint32_t now_ms)
     if (c == NULL) {
         return;
     }
-    if (c->session_active || c->pending) {
-        c->suppress_until_game = true;
-    }
+    /* A fresh poll may arrive before the first game packet after USB reset. */
+    c->suppress_until_game = false;
     c->pending = false;
     c->response_ready = false;
     c->session_active = false;
